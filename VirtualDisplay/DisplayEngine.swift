@@ -135,6 +135,14 @@ public final class DisplayEngine {
         guard display.apply(settings) else {
             let error = DisplayEngineError.applySettingsFailed(config.name)
             recordError(error, for: config, failedPresets: orderedPresets)
+            // apply 失败后如果显示器没有任何可用 mode，就不再保留对象：WindowServer 里
+            // 一块 0 modes 的虚拟屏，会在之后销毁其它显示器时触发模式枚举断言。
+            if !hasUsableModes(displayID: display.displayID) {
+                activeDisplays.removeValue(forKey: config.id)
+                displayMaxPixels.removeValue(forKey: config.id)
+                appliedDisplayNames.removeValue(forKey: config.id)
+                lastAppliedActivePresets.removeValue(forKey: config.id)
+            }
             return .failure(error)
         }
 
@@ -258,6 +266,15 @@ public final class DisplayEngine {
         guard CGGetOnlineDisplayList(displayCount, &displays, &displayCount) == .success else { return false }
 
         return displays.contains(displayID)
+    }
+
+    /// 通过 CoreGraphics 的模式列表判断显示器是否有可用 mode。
+    /// 私有 API 的 apply 失败后，WindowServer 可能保留一块只有默认 1x1 模式的虚拟屏。
+    private func hasUsableModes(displayID: CGDirectDisplayID) -> Bool {
+        guard displayID != 0, let modes = CGDisplayCopyAllDisplayModes(displayID, nil) else {
+            return false
+        }
+        return CFArrayGetCount(modes) > 0
     }
 
     private func disableMirroring(for displayID: CGDirectDisplayID, displayName: String) -> Result<Void, DisplayEngineError> {
