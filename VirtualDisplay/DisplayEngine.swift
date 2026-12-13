@@ -82,6 +82,7 @@ public final class DisplayEngine {
         }
         lastAppliedActivePresets[config.id] = orderedPresets
 
+        let display: CGVirtualDisplay
         if needsRecreate {
             activeDisplays.removeValue(forKey: config.id)
 
@@ -95,27 +96,28 @@ public final class DisplayEngine {
             descriptor.serialNumber = config.serialNumber
             descriptor.serialNum = config.serialNumber
 
-            let display = CGVirtualDisplay(descriptor: descriptor)
-            guard display.displayID != 0 else {
+            let createdDisplay = CGVirtualDisplay(descriptor: descriptor)
+            guard createdDisplay.displayID != 0 else {
                 let error = DisplayEngineError.displayCreationFailed(config.name)
                 recordError(error, for: config)
                 return .failure(error)
             }
-            activeDisplays[config.id] = display
-            displayMaxPixels[config.id] = (requiredMaxWidth, requiredMaxHeight)
-            appliedDisplayNames[config.id] = config.name
 
-            let mirrorResult = disableMirroring(for: display.displayID, displayName: config.name)
+            let mirrorResult = disableMirroring(for: createdDisplay.displayID, displayName: config.name)
             if case let .failure(error) = mirrorResult {
+                // 配置失败时不登记显示器：createdDisplay 随作用域释放，避免在 WindowServer
+                // 里遗留一块没有 modes 的虚拟显示器（后续销毁其它显示器可能触发系统断言）。
                 recordError(error, for: config)
                 return .failure(error)
             }
-        }
-
-        guard let display = activeDisplays[config.id] else {
-            let error = DisplayEngineError.displayCreationFailed(config.name)
-            recordError(error, for: config)
-            return .failure(error)
+            display = createdDisplay
+        } else {
+            guard let existingDisplay = activeDisplays[config.id] else {
+                let error = DisplayEngineError.displayCreationFailed(config.name)
+                recordError(error, for: config)
+                return .failure(error)
+            }
+            display = existingDisplay
         }
 
         let settings = CGVirtualDisplaySettings()
@@ -133,6 +135,12 @@ public final class DisplayEngine {
             let error = DisplayEngineError.applySettingsFailed(config.name)
             recordError(error, for: config, failedPresets: orderedPresets)
             return .failure(error)
+        }
+
+        if needsRecreate {
+            activeDisplays[config.id] = display
+            displayMaxPixels[config.id] = (requiredMaxWidth, requiredMaxHeight)
+            appliedDisplayNames[config.id] = config.name
         }
 
         clearErrors(for: config.id)
