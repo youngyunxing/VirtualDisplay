@@ -8,7 +8,7 @@
  <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-13.0%2B-000000?logo=apple" alt="macOS"></a>
  <a href="https://www.swift.org/"><img src="https://img.shields.io/badge/Swift-5-F05138?logo=swift&logoColor=white" alt="Swift"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License"></a>
- <a href="../../releases/tag/v5.2.0"><img src="https://img.shields.io/badge/Release-v5.2.0-orange.svg" alt="Release"></a>
+ <a href="../../releases/tag/v5.2.1"><img src="https://img.shields.io/badge/Release-v5.2.1-orange.svg" alt="Release"></a>
 </p>
 
 <p align="center">
