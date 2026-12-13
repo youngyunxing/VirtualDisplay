@@ -100,6 +100,7 @@ public final class DisplayEngine {
                 recordError(error, for: config)
                 return .failure(error)
             }
+            warnAboutDisplaysWithoutModes(except: config.id)
             activeDisplays.removeValue(forKey: config.id)
 
             let descriptor = CGVirtualDisplayDescriptor()
@@ -213,6 +214,7 @@ public final class DisplayEngine {
         if let display = activeDisplays[configID] {
             logger.info("移除虚拟显示器 configID=\(configID, privacy: .public) displayID=\(display.displayID, privacy: .public)")
         }
+        warnAboutDisplaysWithoutModes(except: configID)
         activeDisplays.removeValue(forKey: configID)
         displayMaxPixels.removeValue(forKey: configID)
         appliedDisplayNames.removeValue(forKey: configID)
@@ -311,6 +313,16 @@ public final class DisplayEngine {
                 && CGDisplayVendorNumber(displayID) == config.vendorID
                 && CGDisplayModelNumber(displayID) == config.productID
                 && CGDisplaySerialNumber(displayID) == config.serialNumber
+        }
+    }
+
+    /// 销毁显示器前检查其余虚拟显示器是否还有可用 modes，仅记录日志。
+    /// 自动重新 apply 也可能触发 WindowServer 的模式枚举断言，因此这里不做自动修复。
+    private func warnAboutDisplaysWithoutModes(except excludedConfigID: String) {
+        for (configID, display) in activeDisplays where configID != excludedConfigID {
+            if !hasUsableModes(displayID: display.displayID) {
+                logger.error("销毁显示器前检测到其它显示器无可用 modes configID=\(configID, privacy: .public) displayID=\(display.displayID, privacy: .public)")
+            }
         }
     }
 
