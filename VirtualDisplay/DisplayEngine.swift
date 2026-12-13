@@ -8,6 +8,7 @@ public enum DisplayEngineError: LocalizedError {
     case applySettingsFailed(String)
     case mirroringConfigurationFailed(String)
     case noSelectedPreset(String)
+    case duplicateDisplay(String)
 
     public var errorDescription: String? {
         switch self {
@@ -21,6 +22,11 @@ public enum DisplayEngineError: LocalizedError {
             return L10n.pick("无法将「\(displayName)」设置为扩展模式。", "Failed to set \"\(displayName)\" to extended mode.")
         case .noSelectedPreset(let displayName):
             return L10n.pick("显示器「\(displayName)」没有可用的分辨率预设。", "Display \"\(displayName)\" has no available resolution presets.")
+        case .duplicateDisplay(let displayName):
+            return L10n.pick(
+                "检测到与「\(displayName)」标识相同的显示器已存在，可能来自另一个 VirtualDisplay 副本。请先退出其它副本后重试。",
+                "A display with the same identifiers as \"\(displayName)\" already exists, possibly created by another VirtualDisplay copy. Quit the other copy and try again."
+            )
         }
     }
 }
@@ -88,6 +94,12 @@ public final class DisplayEngine {
 
         let display: CGVirtualDisplay
         if needsRecreate {
+            if let conflictID = conflictingDisplayID(for: config) {
+                logger.error("检测到同标识的其它在线显示器 name=\(config.name, privacy: .public) conflictDisplayID=\(conflictID, privacy: .public)，跳过创建")
+                let error = DisplayEngineError.duplicateDisplay(config.name)
+                recordError(error, for: config)
+                return .failure(error)
+            }
             activeDisplays.removeValue(forKey: config.id)
 
             let descriptor = CGVirtualDisplayDescriptor()
@@ -278,6 +290,28 @@ public final class DisplayEngine {
         guard CGGetOnlineDisplayList(displayCount, &displays, &displayCount) == .success else { return false }
 
         return displays.contains(displayID)
+    }
+
+    /// 查找不属于当前引擎、但标识元组相同的在线显示器。
+    /// 可能来自另一个 VirtualDisplay 副本或其它虚拟屏工具；继续创建会产生一块
+    /// 无法正常应用 modes 的重复显示器，因此直接拒绝。
+    private func conflictingDisplayID(for config: VirtualDisplayConfig) -> CGDirectDisplayID? {
+        guard config.vendorID != 0 || config.productID != 0 || config.serialNumber != 0 else {
+            return nil
+        }
+        var displayCount: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &displayCount) == .success else { return nil }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
+        guard CGGetOnlineDisplayList(displayCount, &displays, &displayCount) == .success else { return nil }
+
+        let ownedIDs = Set(activeDisplays.values.map(\.displayID))
+        return displays.first { displayID in
+            displayID != 0
+                && !ownedIDs.contains(displayID)
+                && CGDisplayVendorNumber(displayID) == config.vendorID
+                && CGDisplayModelNumber(displayID) == config.productID
+                && CGDisplaySerialNumber(displayID) == config.serialNumber
+        }
     }
 
     /// 通过 CoreGraphics 的模式列表判断显示器是否有可用 mode。
