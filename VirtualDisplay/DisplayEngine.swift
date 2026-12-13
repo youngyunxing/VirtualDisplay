@@ -76,11 +76,12 @@ public final class DisplayEngine {
             || (existingMax?.height ?? 0) < requiredMaxHeight
             || appliedDisplayNames[config.id] != config.name
 
+        // lastAppliedActivePresets 只在 apply 成功后更新，因此命中下面的提前返回
+        // 说明当前配置与上一次成功应用的状态一致。
         if !needsRecreate && orderedPresets == lastAppliedActivePresets[config.id] ?? [] {
             clearErrors(for: config.id)
             return .success(())
         }
-        lastAppliedActivePresets[config.id] = orderedPresets
 
         let display: CGVirtualDisplay
         if needsRecreate {
@@ -142,6 +143,7 @@ public final class DisplayEngine {
             displayMaxPixels[config.id] = (requiredMaxWidth, requiredMaxHeight)
             appliedDisplayNames[config.id] = config.name
         }
+        lastAppliedActivePresets[config.id] = orderedPresets
 
         clearErrors(for: config.id)
         return .success(())
