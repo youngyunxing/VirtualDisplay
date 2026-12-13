@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import os.log
 
 public enum DisplayEngineError: LocalizedError {
     case invalidPreset(String)
@@ -26,6 +27,8 @@ public enum DisplayEngineError: LocalizedError {
 
 public final class DisplayEngine {
     public static let shared = DisplayEngine()
+
+    private let logger = Logger(subsystem: "com.youngyunxing.VirtualDisplay", category: "DisplayEngine")
 
     private var activeDisplays: [String: CGVirtualDisplay] = [:]
     private var displayMaxPixels: [String: (width: Int, height: Int)] = [:]
@@ -99,15 +102,18 @@ public final class DisplayEngine {
 
             let createdDisplay = CGVirtualDisplay(descriptor: descriptor)
             guard createdDisplay.displayID != 0 else {
+                logger.error("创建虚拟显示器失败 name=\(config.name, privacy: .public)")
                 let error = DisplayEngineError.displayCreationFailed(config.name)
                 recordError(error, for: config)
                 return .failure(error)
             }
+            logger.info("创建虚拟显示器 name=\(config.name, privacy: .public) displayID=\(createdDisplay.displayID, privacy: .public) maxPixels=\(requiredMaxWidth)x\(requiredMaxHeight)")
 
             let mirrorResult = disableMirroring(for: createdDisplay.displayID, displayName: config.name)
             if case let .failure(error) = mirrorResult {
                 // 配置失败时不登记显示器：createdDisplay 随作用域释放，避免在 WindowServer
                 // 里遗留一块没有 modes 的虚拟显示器（后续销毁其它显示器可能触发系统断言）。
+                logger.error("解除镜像失败 name=\(config.name, privacy: .public) displayID=\(createdDisplay.displayID, privacy: .public)")
                 recordError(error, for: config)
                 return .failure(error)
             }
@@ -135,9 +141,11 @@ public final class DisplayEngine {
         guard display.apply(settings) else {
             let error = DisplayEngineError.applySettingsFailed(config.name)
             recordError(error, for: config, failedPresets: orderedPresets)
+            logger.error("应用分辨率失败 name=\(config.name, privacy: .public) displayID=\(display.displayID, privacy: .public) presets=\(orderedPresets.map(\.name).joined(separator: ","), privacy: .public)")
             // apply 失败后如果显示器没有任何可用 mode，就不再保留对象：WindowServer 里
             // 一块 0 modes 的虚拟屏，会在之后销毁其它显示器时触发模式枚举断言。
             if !hasUsableModes(displayID: display.displayID) {
+                logger.error("显示器无可用 modes，已销毁 name=\(config.name, privacy: .public) displayID=\(display.displayID, privacy: .public)")
                 activeDisplays.removeValue(forKey: config.id)
                 displayMaxPixels.removeValue(forKey: config.id)
                 appliedDisplayNames.removeValue(forKey: config.id)
@@ -145,6 +153,7 @@ public final class DisplayEngine {
             }
             return .failure(error)
         }
+        logger.info("应用分辨率成功 name=\(config.name, privacy: .public) displayID=\(display.displayID, privacy: .public) modes=\(orderedPresets.count)")
 
         if needsRecreate {
             activeDisplays[config.id] = display
@@ -189,6 +198,9 @@ public final class DisplayEngine {
     }
 
     public func remove(configID: String) {
+        if let display = activeDisplays[configID] {
+            logger.info("移除虚拟显示器 configID=\(configID, privacy: .public) displayID=\(display.displayID, privacy: .public)")
+        }
         activeDisplays.removeValue(forKey: configID)
         displayMaxPixels.removeValue(forKey: configID)
         appliedDisplayNames.removeValue(forKey: configID)
